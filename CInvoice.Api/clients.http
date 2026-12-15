@@ -1,0 +1,55 @@
+@baseUrl = http://localhost:5190
+@clientId = 1
+
+### Sign in first to establish the authentication cookie
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@example.com",
+  "password": "replace-with-local-test-password"
+}
+
+### List clients
+GET {{baseUrl}}/api/clients
+Accept: application/json
+
+### Get a client
+GET {{baseUrl}}/api/clients/{{clientId}}
+Accept: application/json
+
+### Create a client
+POST {{baseUrl}}/api/clients
+Content-Type: application/json
+
+{
+  "name": "Sample Contact",
+  "companyName": "Sample Company",
+  "email": "contact@example.com",
+  "phoneNumber": "555-0100",
+  "address": "100 Example Street",
+  "vatNumber": "EXAMPLE-001"
+}
+
+### Update a client
+PUT {{baseUrl}}/api/clients/{{clientId}}
+Content-Type: application/json
+
+{
+  "name": "Updated Sample Contact",
+  "companyName": "Sample Company",
+  "email": "updated@example.com",
+  "phoneNumber": "555-0101",
+  "address": "200 Example Street",
+  "vatNumber": "EXAMPLE-001"
+}
+
+### Delete a client
+DELETE {{baseUrl}}/api/clients/{{clientId}}
+
+### Missing client returns 404
+GET {{baseUrl}}/api/clients/2147483647
+Accept: application/json
+
+### Sign out
+POST {{baseUrl}}/api/auth/logout

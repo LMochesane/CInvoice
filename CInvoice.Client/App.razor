@@ -1,0 +1,42 @@
+﻿@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Web
+@using CInvoice.Client.Auth
+@using CInvoice.Client.Layout
+
+<CascadingAuthenticationState>
+    <Router AppAssembly="@typeof(Program).Assembly">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)">
+                <NotAuthorized>
+                    @if (context.User.Identity?.IsAuthenticated != true)
+                    {
+                        <RedirectToLogin />
+                    }
+                    else
+                    {
+                        <section class="access-denied" role="alert">
+                            <h1>Access Denied</h1>
+                            <p>You do not have permission to view this page.</p>
+                        </section>
+                    }
+                </NotAuthorized>
+                <Authorizing>
+                    <div class="auth-checking" role="status">
+                        <p>Checking session status...</p>
+                    </div>
+                </Authorizing>
+            </AuthorizeRouteView>
+            <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+        </Found>
+        <NotFound>
+            <PageTitle>Not Found - C-Invoice</PageTitle>
+            <LayoutView Layout="@typeof(MainLayout)">
+                <section class="not-found" role="alert">
+                    <h1>Page Not Found</h1>
+                    <p>Sorry, there is nothing at this address.</p>
+                </section>
+            </LayoutView>
+        </NotFound>
+    </Router>
+</CascadingAuthenticationState>

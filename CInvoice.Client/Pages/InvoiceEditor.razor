@@ -1,0 +1,726 @@
+@page "/invoices/new"
+@page "/invoices/edit/{Id:int}"
+@attribute [Authorize]
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using CInvoice.Shared.Enums
+@inject HttpClient Http
+@inject ApiAuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>@(Id > 0 ? "Edit Invoice" : "New Invoice") - C-Invoice</PageTitle>
+
+<AuthorizeView>
+    <Authorized>
+        <section class="invoice-editor">
+            <header class="mb-4">
+                <h1>@(Id > 0 ? "Edit invoice" : "Create invoice")</h1>
+                <p class="page-intro invoice-tax-note">Discount is allocated across line items, then standard tax is calculated once on the invoice total.</p>
+            </header>
+
+            @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+            {
+                <div class="alert @(hasError ? "alert-danger" : "alert-success")" role="@(hasError ? "alert" : "status")">
+                    @feedbackMessage
+                </div>
+            }
+
+            @if (isLoading)
+            {
+                <p class="page-state" role="status">Loading invoice...</p>
+            }
+            else if (formModel is not null)
+            {
+                var lineItems = formModel.Items?
+                    .Where(item => item is not null)
+                    .ToArray() ?? Array.Empty<InvoiceItemEditorModel>();
+                var currentAmounts = CalculateAmounts(lineItems, formModel.DiscountPercentage, formModel.TaxRate);
+
+                @if (clients.Count == 0)
+                {
+                    <div class="alert alert-warning" role="status">
+                        Add a client before creating an invoice. <a href="/clients">Manage clients</a>.
+                    </div>
+                }
+
+                <EditForm class="invoice-editor-form" Model="formModel" OnValidSubmit="SaveAsync" Context="invoiceEditContext">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary />
+
+                    <fieldset disabled="@isSaving">
+                        <section class="invoice-metadata-card mb-4" aria-label="Invoice details">
+                            <div class="invoice-metadata-grid">
+                                <div class="col-md-4">
+                                    <label for="invoice-number" class="form-label">Invoice number *</label>
+                                    <InputText id="invoice-number" class="form-control" @bind-Value="formModel.InvoiceNumber" />
+                                    <ValidationMessage For="@(() => formModel.InvoiceNumber)" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="invoice-client" class="form-label">Client *</label>
+                                    <InputSelect id="invoice-client" class="form-select" @bind-Value="formModel.ClientId">
+                                        <option value="0">Select a client</option>
+                                        @foreach (var client in clients)
+                                        {
+                                            <option value="@client.Id">@client.Name@(string.IsNullOrWhiteSpace(client.CompanyName) ? string.Empty : $" ({client.CompanyName})")</option>
+                                        }
+                                    </InputSelect>
+                                    <ValidationMessage For="@(() => formModel.ClientId)" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="invoice-status" class="form-label">Status</label>
+                                    <InputSelect id="invoice-status" class="form-select" @bind-Value="formModel.Status">
+                                        @foreach (var status in Enum.GetValues<InvoiceStatus>())
+                                        {
+                                            <option value="@status">@status</option>
+                                        }
+                                    </InputSelect>
+                                    <span class="badge @StatusBadgeClass(formModel.Status) mt-2">@formModel.Status</span>
+                                    @if (Id > 0 && formModel.Status == InvoiceStatus.Draft)
+                                    {
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-warning ms-2"
+                                                @onclick="() => UpdateStatusAsync(InvoiceStatus.Sent)"
+                                                disabled="@(isSaving || isUpdatingStatus)">
+                                            @(isUpdatingStatus ? "Updating..." : "Mark as Sent")
+                                        </button>
+                                    }
+                                    @if (Id > 0 && (formModel.Status is InvoiceStatus.Sent or InvoiceStatus.Overdue))
+                                    {
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-success ms-2"
+                                                @onclick="() => UpdateStatusAsync(InvoiceStatus.Paid)"
+                                                disabled="@(isSaving || isUpdatingStatus)">
+                                            @(isUpdatingStatus ? "Updating..." : "Mark as Paid")
+                                        </button>
+                                    }
+                                    @if (Id > 0 && formModel.Status == InvoiceStatus.Sent && formModel.DueDate.Date < DateTime.Today)
+                                    {
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-danger ms-2"
+                                                @onclick="() => UpdateStatusAsync(InvoiceStatus.Overdue)"
+                                                disabled="@(isSaving || isUpdatingStatus)">
+                                            @(isUpdatingStatus ? "Updating..." : "Mark Overdue")
+                                        </button>
+                                    }
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="issue-date" class="form-label">Issue date *</label>
+                                    <InputDate id="issue-date" class="form-control" Type="InputDateType.Date" @bind-Value="formModel.IssueDate" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="due-date" class="form-label">Due date *</label>
+                                    <InputDate id="due-date" class="form-control" Type="InputDateType.Date" @bind-Value="formModel.DueDate" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="discount-percentage" class="form-label">Invoice discount (%)</label>
+                                    <input id="discount-percentage"
+                                           class="form-control"
+                                           type="text"
+                                           inputmode="decimal"
+                                           value="@formModel.DiscountPercentageInput"
+                                           @oninput="args => UpdateNumericInput(formModel, nameof(formModel.DiscountPercentage), value => formModel.DiscountPercentageInput = value, invoiceEditContext, args)" />
+                                    <ValidationMessage For="@(() => formModel.DiscountPercentage)" />
+                                </div>
+                                <div class="col-md-4">
+                                    <span class="form-label d-block">Standard tax rate</span>
+                                    <output class="form-control standard-tax-readout">@formModel.TaxRate.ToString("0.##")%</output>
+                                </div>
+                                <div class="col-12">
+                                    <label for="invoice-notes" class="form-label">Notes</label>
+                                    <InputTextArea id="invoice-notes" class="form-control" rows="3" @bind-Value="formModel.Notes" />
+                                    <ValidationMessage For="@(() => formModel.Notes)" />
+                                </div>
+                            </div>
+                        </section>
+
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h2 class="h4 mb-0">Line items</h2>
+                            <button type="button" class="btn btn-outline-primary" @onclick="AddLineItem">
+                                Add line item
+                            </button>
+                        </div>
+
+                        <ValidationMessage For="@(() => formModel.Items)" />
+                        @for (var index = 0; index < lineItems.Length; index++)
+                        {
+                            var lineItem = lineItems[index];
+                            var lineAmounts = currentAmounts.Lines[index];
+                            <div class="card line-item-card mb-3" @key="lineItem">
+                                <div class="card-body">
+                                    <div class="line-item-grid">
+                                        <div class="line-item-description">
+                                            <label class="form-label" for="@($"item-description-{index}")">Description *</label>
+                                            <InputText id="@($"item-description-{index}")"
+                                                       class="form-control"
+                                                       @bind-Value="lineItem.Description" />
+                                        </div>
+                                        <div class="line-item-quantity">
+                                            <label class="form-label" for="@($"item-quantity-{index}")">Qty *</label>
+                                            <input id="@($"item-quantity-{index}")"
+                                                   class="form-control"
+                                                   type="text"
+                                                   inputmode="numeric"
+                                                   value="@lineItem.QuantityInput"
+                                                   @oninput="args => UpdateNumericInput(lineItem, nameof(lineItem.Quantity), value => lineItem.QuantityInput = value, invoiceEditContext, args)" />
+                                        </div>
+                                        <div class="line-item-price">
+                                            <label class="form-label" for="@($"item-price-{index}")">Unit price *</label>
+                                            <input id="@($"item-price-{index}")"
+                                                   class="form-control"
+                                                   type="text"
+                                                   inputmode="decimal"
+                                                   value="@lineItem.UnitPriceInput"
+                                                   @oninput="args => UpdateNumericInput(lineItem, nameof(lineItem.UnitPrice), value => lineItem.UnitPriceInput = value, invoiceEditContext, args)" />
+                                        </div>
+                                        <div class="line-item-total">
+                                            <span class="form-label d-block">Line amount before tax</span>
+                                            <output class="line-item-amount">@lineAmounts.TaxableAmount.ToString("C2")</output>
+                                        </div>
+                                        <div class="line-item-remove">
+                                            <button type="button"
+                                                    class="btn btn-outline-danger"
+                                                    @onclick="() => RemoveLineItem(lineItem)"
+                                                    disabled="@(lineItems.Length <= 1)">
+                                                Remove
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </fieldset>
+
+                    <section class="card invoice-editor-totals mb-4" aria-label="Invoice totals">
+                        <div class="card-body invoice-totals-content">
+                            <dl class="row mb-0">
+                                <dt class="col-7">Subtotal</dt>
+                                <dd class="col-5 text-end">@currentAmounts.Subtotal.ToString("C2")</dd>
+                                <dt class="col-7 invoice-discount">Discount</dt>
+                                <dd class="col-5 text-end invoice-discount">-@currentAmounts.DiscountAmount.ToString("C2")</dd>
+                                <dt class="col-7">Tax (@formModel.TaxRate.ToString("0.##")%)</dt>
+                                <dd class="col-5 text-end">@currentAmounts.TaxAmount.ToString("C2")</dd>
+                                <dt class="col-7">Grand total</dt>
+                                <dd class="col-5 text-end fw-bold">@currentAmounts.TotalAmount.ToString("C2")</dd>
+                            </dl>
+                        </div>
+                    </section>
+
+                    <div class="d-flex gap-2 mb-4">
+                        <button type="submit" class="btn btn-primary" disabled="@isSaving">
+                            @(isSaving ? "Saving..." : "Save invoice")
+                        </button>
+                        <button type="button"
+                                class="btn btn-outline-secondary"
+                                @onclick="Cancel"
+                                disabled="@isSaving">
+                            Cancel
+                        </button>
+                    </div>
+                </EditForm>
+            }
+        </section>
+    </Authorized>
+    <NotAuthorized>
+        <RedirectToLogin />
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private IReadOnlyList<ClientDto> clients = Array.Empty<ClientDto>();
+    private InvoiceEditorModel? formModel;
+    private string? feedbackMessage;
+    private bool hasError;
+    private bool isLoading;
+    private bool isSaving;
+    private bool isUpdatingStatus;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        formModel = null;
+        feedbackMessage = null;
+        isLoading = true;
+
+        try
+        {
+            if (!await LoadClientsAsync())
+            {
+                return;
+            }
+
+            if (Id > 0)
+            {
+                await LoadInvoiceAsync(Id);
+            }
+            else
+            {
+                formModel = new InvoiceEditorModel
+                {
+                    IssueDate = DateTime.Today,
+                    DueDate = DateTime.Today.AddDays(30),
+                    Items = [new InvoiceItemEditorModel()]
+                };
+            }
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task<bool> LoadClientsAsync()
+    {
+        try
+        {
+            using var response = await Http.GetAsync("api/clients");
+            if (!response.IsSuccessStatusCode)
+            {
+                await SetResponseErrorAsync(response, "Loading clients");
+                return false;
+            }
+
+            var result = await response.Content.ReadFromJsonAsync<List<ClientDto>>();
+            if (result is null)
+            {
+                SetError("The clients service returned an empty response.");
+                return false;
+            }
+
+            clients = result;
+            return true;
+        }
+        catch (HttpRequestException exception)
+        {
+            SetRequestError(exception, "loading clients");
+            return false;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            SetError("The clients service returned data that could not be read.");
+            return false;
+        }
+    }
+
+    private async Task LoadInvoiceAsync(int id)
+    {
+        try
+        {
+            using var response = await Http.GetAsync($"api/invoices/{id}");
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                SetError("The requested invoice could not be found.");
+                return;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                await SetResponseErrorAsync(response, "Loading the invoice");
+                return;
+            }
+
+            var invoice = await response.Content.ReadFromJsonAsync<InvoiceDto>();
+            if (invoice is null)
+            {
+                SetError("The invoice service returned an empty response.");
+                return;
+            }
+
+            formModel = InvoiceEditorModel.FromDto(invoice);
+        }
+        catch (HttpRequestException exception)
+        {
+            SetRequestError(exception, "loading the invoice");
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            SetError("The invoice service returned data that could not be read.");
+        }
+    }
+
+    private void AddLineItem()
+    {
+        if (formModel is null)
+        {
+            return;
+        }
+
+        formModel.Items ??= [];
+        formModel.Items.Add(new InvoiceItemEditorModel());
+    }
+
+    private void RemoveLineItem(InvoiceItemEditorModel item)
+    {
+        if (formModel?.Items is { Count: > 1 } items)
+        {
+            items.Remove(item);
+        }
+    }
+
+    private static InvoiceAmounts CalculateAmounts(
+        IEnumerable<InvoiceItemEditorModel>? items,
+        decimal? discountPercentage,
+        decimal taxRate)
+    {
+        var calculationItems = items?
+            .Where(item => item is not null)
+            .Select(item => item.ToCalculationRequest())
+            ?? Enumerable.Empty<UpsertInvoiceItemRequest>();
+
+        return InvoiceCalculator.Calculate(
+            calculationItems,
+            Math.Clamp(discountPercentage ?? 0m, 0m, 100m),
+            taxRate);
+    }
+
+    private static decimal? ParseDecimalInput(string? value) =>
+        decimal.TryParse(
+            value,
+            NumberStyles.Float,
+            CultureInfo.InvariantCulture,
+            out var parsedValue)
+            ? parsedValue
+            : null;
+
+    private static int? ParseIntegerInput(string? value) =>
+        int.TryParse(
+            value,
+            NumberStyles.Integer,
+            CultureInfo.InvariantCulture,
+            out var parsedValue)
+            ? parsedValue
+            : null;
+
+    private static void UpdateNumericInput(
+        object model,
+        string fieldName,
+        Action<string> updateInput,
+        EditContext editContext,
+        ChangeEventArgs args)
+    {
+        updateInput(args.Value?.ToString() ?? string.Empty);
+        editContext.NotifyFieldChanged(new FieldIdentifier(model, fieldName));
+    }
+
+    private async Task SaveAsync()
+    {
+        var currentForm = formModel;
+        if (currentForm is null || isSaving)
+        {
+            return;
+        }
+
+        isSaving = true;
+        feedbackMessage = null;
+        try
+        {
+            using var response = Id > 0
+                ? await Http.PutAsJsonAsync($"api/invoices/{Id}", currentForm.ToRequest())
+                : await Http.PostAsJsonAsync("api/invoices", currentForm.ToRequest());
+
+            if (!response.IsSuccessStatusCode)
+            {
+                await SetResponseErrorAsync(response, "Saving the invoice");
+                return;
+            }
+
+            Navigation.NavigateTo("/invoices");
+        }
+        catch (HttpRequestException exception)
+        {
+            SetRequestError(exception, "saving the invoice");
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task UpdateStatusAsync(InvoiceStatus status)
+    {
+        if (Id <= 0 || isUpdatingStatus || isSaving)
+        {
+            return;
+        }
+
+        isUpdatingStatus = true;
+        feedbackMessage = null;
+        try
+        {
+            using var response = await Http.PutAsJsonAsync($"api/invoices/{Id}/status", status);
+            if (!response.IsSuccessStatusCode)
+            {
+                await SetResponseErrorAsync(response, "Updating invoice status");
+                return;
+            }
+
+            if (formModel is not null)
+            {
+                formModel.Status = status;
+            }
+
+            SetSuccess($"Invoice marked as {status}.");
+        }
+        catch (HttpRequestException exception)
+        {
+            SetRequestError(exception, "updating invoice status");
+        }
+        finally
+        {
+            isUpdatingStatus = false;
+        }
+    }
+
+    private void Cancel() =>
+        Navigation.NavigateTo("/invoices");
+
+    private async Task SetResponseErrorAsync(HttpResponseMessage response, string action)
+    {
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            AuthStateProvider.NotifyAuthenticationStateChanged();
+            SetError("Your session has expired. Please sign in again.");
+            return;
+        }
+
+        string? detail = null;
+        try
+        {
+            var apiError = await response.Content.ReadFromJsonAsync<InvoiceApiError>();
+            detail = apiError?.Detail ?? apiError?.Title;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+
+        SetError(detail ?? $"{action} failed (HTTP {(int)response.StatusCode}). Please try again.");
+    }
+
+    private void SetRequestError(HttpRequestException exception, string action)
+    {
+        if (exception.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            AuthStateProvider.NotifyAuthenticationStateChanged();
+            SetError("Your session has expired. Please sign in again.");
+            return;
+        }
+
+        SetError($"Unable to contact the service while {action}. Please try again.");
+    }
+
+    private void SetError(string message)
+    {
+        feedbackMessage = message;
+        hasError = true;
+    }
+
+    private void SetSuccess(string message)
+    {
+        feedbackMessage = message;
+        hasError = false;
+    }
+
+    private static string StatusBadgeClass(InvoiceStatus status) =>
+        status switch
+        {
+            InvoiceStatus.Draft => "text-bg-secondary",
+            InvoiceStatus.Sent => "text-bg-primary",
+            InvoiceStatus.Paid => "text-bg-success",
+            InvoiceStatus.Overdue => "text-bg-danger",
+            InvoiceStatus.Cancelled => "text-bg-dark",
+            _ => "text-bg-secondary"
+        };
+
+    private sealed class InvoiceEditorModel : IValidatableObject
+    {
+        [Required(ErrorMessage = "Invoice number is required.")]
+        [MaxLength(50, ErrorMessage = "Invoice number cannot exceed 50 characters.")]
+        public string InvoiceNumber { get; set; } = string.Empty;
+
+        [Range(1, int.MaxValue, ErrorMessage = "Select a client.")]
+        public int ClientId { get; set; }
+
+        public DateTime IssueDate { get; set; } = DateTime.Today;
+        public DateTime DueDate { get; set; } = DateTime.Today.AddDays(30);
+        public InvoiceStatus Status { get; set; } = InvoiceStatus.Draft;
+        public decimal TaxRate { get; set; } = InvoiceCalculator.StandardTaxRate;
+
+        [MaxLength(2000, ErrorMessage = "Notes cannot exceed 2000 characters.")]
+        public string? Notes { get; set; }
+
+        [Required(ErrorMessage = "Discount is required.")]
+        [Range(typeof(decimal), "0", "100", ErrorMessage = "Discount must be between 0 and 100 percent.")]
+        public decimal? DiscountPercentage { get; set; } = 0m;
+
+        private string discountPercentageInput = "0";
+
+        public string DiscountPercentageInput
+        {
+            get => discountPercentageInput;
+            set
+            {
+                discountPercentageInput = value ?? string.Empty;
+                DiscountPercentage = ParseDecimalInput(discountPercentageInput);
+            }
+        }
+
+        [MinLength(1, ErrorMessage = "Add at least one line item.")]
+        public List<InvoiceItemEditorModel> Items { get; set; } = [new InvoiceItemEditorModel()];
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            var results = new List<ValidationResult>();
+            if (string.IsNullOrWhiteSpace(InvoiceNumber))
+            {
+                results.Add(new ValidationResult("Invoice number is required.", [nameof(InvoiceNumber)]));
+            }
+
+            if (DueDate.Date < IssueDate.Date)
+            {
+                results.Add(new ValidationResult("Due date must be on or after the issue date.", [nameof(DueDate)]));
+            }
+
+            if (Items is null || Items.Count == 0)
+            {
+                results.Add(new ValidationResult("Add at least one line item.", [nameof(Items)]));
+                return results;
+            }
+
+            for (var index = 0; index < Items.Count; index++)
+            {
+                var item = Items[index];
+                if (item is null)
+                {
+                    results.Add(new ValidationResult($"Line item {index + 1} is required.", [nameof(Items)]));
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(item.Description))
+                {
+                    results.Add(new ValidationResult(
+                        $"Line {index + 1}: Description is required.",
+                        [nameof(Items)]));
+                }
+
+                var itemResults = new List<ValidationResult>();
+                Validator.TryValidateObject(item, new ValidationContext(item), itemResults, validateAllProperties: true);
+                results.AddRange(itemResults.Select(result => new ValidationResult(
+                    $"Line {index + 1}: {result.ErrorMessage}",
+                    [nameof(Items)])));
+            }
+
+            return results;
+        }
+
+        public UpsertInvoiceRequest ToRequest() =>
+            new()
+            {
+                InvoiceNumber = InvoiceNumber,
+                IssueDate = new DateTimeOffset(DateTime.SpecifyKind(IssueDate.Date, DateTimeKind.Utc)),
+                DueDate = new DateTimeOffset(DateTime.SpecifyKind(DueDate.Date, DateTimeKind.Utc)),
+                Status = Status,
+                Notes = Notes,
+                ClientId = ClientId,
+                DiscountPercentage = DiscountPercentage ?? 0m,
+                Items = (Items ?? [])
+                    .Where(item => item is not null)
+                    .Select(item => item.ToRequest())
+                    .ToList()
+            };
+
+        public static InvoiceEditorModel FromDto(InvoiceDto invoice)
+        {
+            ArgumentNullException.ThrowIfNull(invoice);
+
+            var items = invoice.Items?
+                .Where(item => item is not null)
+                .Select(item => new InvoiceItemEditorModel
+                {
+                    Description = item.Description ?? string.Empty,
+                    QuantityInput = item.Quantity.ToString(CultureInfo.InvariantCulture),
+                    UnitPriceInput = item.UnitPrice.ToString(CultureInfo.InvariantCulture)
+                })
+                .ToList() ?? [];
+
+            if (items.Count == 0)
+            {
+                items.Add(new InvoiceItemEditorModel());
+            }
+
+            return new InvoiceEditorModel
+            {
+                InvoiceNumber = invoice.InvoiceNumber,
+                ClientId = invoice.ClientId,
+                IssueDate = invoice.IssueDate.UtcDateTime,
+                DueDate = invoice.DueDate.UtcDateTime,
+                Status = invoice.Status,
+                Notes = invoice.Notes,
+                TaxRate = invoice.TaxRate,
+                DiscountPercentageInput = invoice.DiscountPercentage.ToString(CultureInfo.InvariantCulture),
+                Items = items
+            };
+        }
+    }
+
+    private sealed class InvoiceItemEditorModel
+    {
+        [Required(ErrorMessage = "Description is required.")]
+        [MaxLength(250, ErrorMessage = "Description cannot exceed 250 characters.")]
+        public string Description { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Quantity is required.")]
+        [Range(1, 1000000, ErrorMessage = "Quantity must be between 1 and 1,000,000.")]
+        public int? Quantity { get; set; } = 1;
+
+        private string quantityInput = "1";
+
+        public string QuantityInput
+        {
+            get => quantityInput;
+            set
+            {
+                quantityInput = value ?? string.Empty;
+                Quantity = ParseIntegerInput(quantityInput);
+            }
+        }
+
+        [Required(ErrorMessage = "Unit price is required.")]
+        [Range(typeof(decimal), "0", "999999999999", ErrorMessage = "Unit price must be zero or greater.")]
+        public decimal? UnitPrice { get; set; } = 0m;
+
+        private string unitPriceInput = "0";
+
+        public string UnitPriceInput
+        {
+            get => unitPriceInput;
+            set
+            {
+                unitPriceInput = value ?? string.Empty;
+                UnitPrice = ParseDecimalInput(unitPriceInput);
+            }
+        }
+
+        public UpsertInvoiceItemRequest ToRequest() =>
+            new()
+            {
+                Description = Description,
+                Quantity = Quantity ?? 0,
+                UnitPrice = UnitPrice ?? 0m
+            };
+
+        public UpsertInvoiceItemRequest ToCalculationRequest() =>
+            new()
+            {
+                Description = Description ?? string.Empty,
+                Quantity = Math.Clamp(Quantity ?? 0, 0, 1000000),
+                UnitPrice = Math.Clamp(UnitPrice ?? 0m, 0m, 999999999999m)
+            };
+    }
+
+    private sealed class InvoiceApiError
+    {
+        public string? Title { get; set; }
+        public string? Detail { get; set; }
+    }
+}

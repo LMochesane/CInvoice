@@ -1,0 +1,88 @@
+﻿@using Microsoft.AspNetCore.Components.Authorization
+@inject HttpClient Http
+@inject ApiAuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<div class="nav-header">
+    <a class="brand-link" href="dashboard">C-Invoice</a>
+    <button type="button"
+            class="nav-toggle"
+            aria-label="Toggle navigation menu"
+            @onclick="ToggleNavMenu">
+        Menu
+    </button>
+</div>
+
+<nav class="nav-drawer @(collapseNavMenu ? "is-collapsed" : "is-open")" @onclick="CloseNavOnMobile">
+    <AuthorizeView>
+        <Authorized>
+            <NavLink class="nav-link" href="dashboard" Match="NavLinkMatch.All">
+                Home
+            </NavLink>
+            <NavLink class="nav-link" href="clients" Match="NavLinkMatch.Prefix">
+                Clients
+            </NavLink>
+            <NavLink class="nav-link" href="invoices" Match="NavLinkMatch.Prefix">
+                Invoices
+            </NavLink>
+            <button type="button"
+                    class="nav-link sign-out-btn"
+                    disabled="@isLoggingOut"
+                    @onclick="HandleLogoutAsync">
+                @(isLoggingOut ? "Signing out..." : "Sign Out")
+            </button>
+            @if (!string.IsNullOrWhiteSpace(logoutError))
+            {
+                <p class="text-danger" role="alert">@logoutError</p>
+            }
+        </Authorized>
+    </AuthorizeView>
+</nav>
+
+@code {
+    private bool collapseNavMenu = true;
+    private bool isLoggingOut;
+    private string? logoutError;
+
+    private void ToggleNavMenu()
+    {
+        collapseNavMenu = !collapseNavMenu;
+    }
+
+    private void CloseNavOnMobile()
+    {
+        collapseNavMenu = true;
+    }
+
+    private async Task HandleLogoutAsync()
+    {
+        if (isLoggingOut)
+        {
+            return;
+        }
+
+        isLoggingOut = true;
+        logoutError = null;
+
+        try
+        {
+            using var response = await Http.PostAsync("api/auth/logout", content: null);
+            AuthStateProvider.NotifyAuthenticationStateChanged();
+            if (!response.IsSuccessStatusCode)
+            {
+                logoutError = $"Sign out failed (HTTP {(int)response.StatusCode}). Please try again.";
+                return;
+            }
+
+            Navigation.NavigateTo("/", replace: true);
+        }
+        catch (HttpRequestException)
+        {
+            logoutError = "Unable to contact the sign-out service. Please try again.";
+        }
+        finally
+        {
+            isLoggingOut = false;
+        }
+    }
+}

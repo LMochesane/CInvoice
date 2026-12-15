@@ -1,0 +1,18 @@
+﻿@inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Components.Authorization
+
+<div class="page">
+    <AuthorizeView>
+        <Authorized>
+            <aside class="sidebar">
+                <NavMenu />
+            </aside>
+        </Authorized>
+    </AuthorizeView>
+
+    <main class="main-content">
+        <article class="content">
+            @Body
+        </article>
+    </main>
+</div>

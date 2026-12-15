@@ -1,0 +1,87 @@
+@baseUrl = http://localhost:5190
+@invoiceId = 1
+@clientId = 1
+
+### Sign in first to establish the authentication cookie
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@example.com",
+  "password": "replace-with-local-test-password"
+}
+
+### List invoices
+GET {{baseUrl}}/api/invoices
+Accept: application/json
+
+### Get dashboard summary
+GET {{baseUrl}}/api/dashboard/summary
+Accept: application/json
+
+### Get an invoice with its items and calculated totals
+GET {{baseUrl}}/api/invoices/{{invoiceId}}
+Accept: application/json
+
+### Create an invoice with 15% invoice-level tax and an invoice-wide discount
+POST {{baseUrl}}/api/invoices
+Content-Type: application/json
+
+{
+  "invoiceNumber": "INV-SAMPLE-001",
+  "issueDate": "2026-12-09T00:00:00Z",
+  "dueDate": "2027-01-08T00:00:00Z",
+  "status": 0,
+  "notes": "Sample invoice",
+  "clientId": {{clientId}},
+  "discountPercentage": 10,
+  "items": [
+    {
+      "description": "Consulting",
+      "quantity": 2,
+      "unitPrice": 125
+    },
+    {
+      "description": "Support",
+      "quantity": 1,
+      "unitPrice": 40
+    }
+  ]
+}
+
+### Update an invoice and replace its line items
+PUT {{baseUrl}}/api/invoices/{{invoiceId}}
+Content-Type: application/json
+
+{
+  "invoiceNumber": "INV-SAMPLE-001",
+  "issueDate": "2026-12-09T00:00:00Z",
+  "dueDate": "2027-01-08T00:00:00Z",
+  "status": 1,
+  "notes": "Updated sample invoice",
+  "clientId": {{clientId}},
+  "discountPercentage": 5,
+  "items": [
+    {
+      "description": "Consulting",
+      "quantity": 3,
+      "unitPrice": 125
+    }
+  ]
+}
+
+### Update an invoice status
+PUT {{baseUrl}}/api/invoices/{{invoiceId}}/status
+Content-Type: application/json
+
+1
+
+### Delete an invoice and its line items
+DELETE {{baseUrl}}/api/invoices/{{invoiceId}}
+
+### Missing invoice returns 404
+GET {{baseUrl}}/api/invoices/2147483647
+Accept: application/json
+
+### Sign out
+POST {{baseUrl}}/api/auth/logout

@@ -1,0 +1,304 @@
+@page "/invoices/{Id:int}"
+@attribute [Authorize]
+@using CInvoice.Shared.Enums
+@inject HttpClient Http
+@inject ApiAuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>@(invoice is null ? "Invoice" : $"{invoice.InvoiceNumber} - Invoice") - C-Invoice</PageTitle>
+
+<AuthorizeView>
+    <Authorized>
+        <section class="invoice-details-page">
+            @if (isLoading)
+            {
+                <p class="page-state" role="status">Loading invoice...</p>
+            }
+            else if (!string.IsNullOrWhiteSpace(errorMessage))
+            {
+                <div class="alert alert-danger" role="alert">
+                    <p class="mb-2">@errorMessage</p>
+                    <a href="/invoices">Return to invoices</a>
+                </div>
+            }
+            else if (invoice is not null)
+            {
+                <div class="invoice-actions no-print d-flex flex-wrap gap-2 mb-4">
+                    <button type="button" class="btn btn-primary" @onclick="PrintInvoice">
+                        Print / Save as PDF
+                    </button>
+                    <a class="btn btn-outline-primary" href="@($"/invoices/edit/{invoice.Id}")">Edit invoice</a>
+                    <a class="btn btn-outline-secondary" href="/invoices">Back to invoices</a>
+                    @if (invoice.Status == InvoiceStatus.Draft)
+                    {
+                        <button type="button"
+                                class="btn btn-outline-warning"
+                                @onclick="() => UpdateStatusAsync(InvoiceStatus.Sent)"
+                                disabled="@isUpdatingStatus">
+                            @(isUpdatingStatus ? "Updating..." : "Mark as Sent")
+                        </button>
+                    }
+                    @if (invoice.Status is InvoiceStatus.Sent or InvoiceStatus.Overdue)
+                    {
+                        <button type="button"
+                                class="btn btn-outline-success"
+                                @onclick="() => UpdateStatusAsync(InvoiceStatus.Paid)"
+                                disabled="@isUpdatingStatus">
+                            @(isUpdatingStatus ? "Updating..." : "Mark as Paid")
+                        </button>
+                    }
+                    @if (invoice.Status == InvoiceStatus.Sent && invoice.DueDate.Date < DateTimeOffset.UtcNow.Date)
+                    {
+                        <button type="button"
+                                class="btn btn-outline-danger"
+                                @onclick="() => UpdateStatusAsync(InvoiceStatus.Overdue)"
+                                disabled="@isUpdatingStatus">
+                            @(isUpdatingStatus ? "Updating..." : "Mark Overdue")
+                        </button>
+                    }
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+                {
+                    <div class="alert @(hasError ? "alert-danger" : "alert-success") no-print"
+                         role="@(hasError ? "alert" : "status")">
+                        @feedbackMessage
+                    </div>
+                }
+
+                <article class="invoice-print">
+                    <header class="invoice-print-header">
+                        <div>
+                            <p class="invoice-eyebrow">INVOICE</p>
+                            <h1>@invoice.InvoiceNumber</h1>
+                        </div>
+                        <span class="badge @StatusBadgeClass(invoice.Status) invoice-status-badge">@invoice.Status</span>
+                    </header>
+
+                    <div class="invoice-parties">
+                        <section>
+                            <h2>Bill to</h2>
+                            <p class="invoice-client-name">@invoice.ClientName</p>
+                        </section>
+                        <dl class="invoice-dates">
+                            <div>
+                                <dt>Issue date</dt>
+                                <dd>@invoice.IssueDate.ToString("MMMM d, yyyy")</dd>
+                            </div>
+                            <div>
+                                <dt>Due date</dt>
+                                <dd>@invoice.DueDate.ToString("MMMM d, yyyy")</dd>
+                            </div>
+                        </dl>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table invoice-lines">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Description</th>
+                                    <th scope="col" class="text-end">Qty</th>
+                                    <th scope="col" class="text-end">Unit price</th>
+                                    <th scope="col" class="text-end">Line amount</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in invoice.Items)
+                                {
+                                    <tr>
+                                        <td>@item.Description</td>
+                                        <td class="text-end">@item.Quantity</td>
+                                        <td class="text-end">@item.UnitPrice.ToString("C2")</td>
+                                        <td class="text-end">@item.TaxableAmount.ToString("C2")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <section class="invoice-totals" aria-label="Invoice totals">
+                        <dl>
+                            <div>
+                                <dt>Subtotal</dt>
+                                <dd>@invoice.Subtotal.ToString("C2")</dd>
+                            </div>
+                            <div>
+                                <dt>Discount (@invoice.DiscountPercentage.ToString("0.##")%)</dt>
+                                <dd>-@invoice.DiscountAmount.ToString("C2")</dd>
+                            </div>
+                            <div>
+                                <dt>Tax (@invoice.TaxRate.ToString("0.##")%)</dt>
+                                <dd>@invoice.TaxAmount.ToString("C2")</dd>
+                            </div>
+                            <div class="invoice-grand-total">
+                                <dt>Total due</dt>
+                                <dd>@invoice.TotalAmount.ToString("C2")</dd>
+                            </div>
+                        </dl>
+                    </section>
+
+                    @if (!string.IsNullOrWhiteSpace(invoice.Notes))
+                    {
+                        <section class="invoice-notes">
+                            <h2>Notes</h2>
+                            <p>@invoice.Notes</p>
+                        </section>
+                    }
+                </article>
+            }
+        </section>
+    </Authorized>
+    <NotAuthorized>
+        <RedirectToLogin />
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private InvoiceDto? invoice;
+    private string? errorMessage;
+    private string? feedbackMessage;
+    private bool hasError;
+    private bool isLoading = true;
+    private bool isUpdatingStatus;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        invoice = null;
+        errorMessage = null;
+        feedbackMessage = null;
+        isLoading = true;
+
+        try
+        {
+            using var response = await Http.GetAsync($"api/invoices/{Id}");
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                errorMessage = "The requested invoice could not be found.";
+                return;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                await SetResponseErrorAsync(response, "Loading the invoice");
+                errorMessage = feedbackMessage;
+                return;
+            }
+
+            invoice = await response.Content.ReadFromJsonAsync<InvoiceDto>();
+            if (invoice is null)
+            {
+                errorMessage = "The invoice service returned an empty response.";
+            }
+        }
+        catch (HttpRequestException exception)
+        {
+            SetRequestError(exception, "loading the invoice");
+            errorMessage = feedbackMessage;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            errorMessage = "The invoice service returned data that could not be read.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task PrintInvoice()
+    {
+        await JS.InvokeVoidAsync("window.print");
+    }
+
+    private async Task UpdateStatusAsync(InvoiceStatus status)
+    {
+        if (invoice is null || isUpdatingStatus)
+        {
+            return;
+        }
+
+        isUpdatingStatus = true;
+        feedbackMessage = null;
+        try
+        {
+            using var response = await Http.PutAsJsonAsync($"api/invoices/{invoice.Id}/status", status);
+            if (!response.IsSuccessStatusCode)
+            {
+                await SetResponseErrorAsync(response, "Updating invoice status");
+                return;
+            }
+
+            invoice = invoice with { Status = status };
+            feedbackMessage = $"Invoice marked as {status}.";
+            hasError = false;
+        }
+        catch (HttpRequestException exception)
+        {
+            SetRequestError(exception, "updating invoice status");
+        }
+        finally
+        {
+            isUpdatingStatus = false;
+        }
+    }
+
+    private async Task SetResponseErrorAsync(HttpResponseMessage response, string action)
+    {
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            AuthStateProvider.NotifyAuthenticationStateChanged();
+            feedbackMessage = "Your session has expired. Please sign in again.";
+            hasError = true;
+            return;
+        }
+
+        string? detail = null;
+        try
+        {
+            var apiError = await response.Content.ReadFromJsonAsync<InvoiceApiError>();
+            detail = apiError?.Detail ?? apiError?.Title;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+
+        feedbackMessage = detail ?? $"{action} failed (HTTP {(int)response.StatusCode}). Please try again.";
+        hasError = true;
+    }
+
+    private void SetRequestError(HttpRequestException exception, string action)
+    {
+        if (exception.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            AuthStateProvider.NotifyAuthenticationStateChanged();
+            feedbackMessage = "Your session has expired. Please sign in again.";
+        }
+        else
+        {
+            feedbackMessage = $"Unable to contact the service while {action}. Please try again.";
+        }
+
+        hasError = true;
+    }
+
+    private static string StatusBadgeClass(InvoiceStatus status) =>
+        status switch
+        {
+            InvoiceStatus.Draft => "text-bg-secondary",
+            InvoiceStatus.Sent => "text-bg-primary",
+            InvoiceStatus.Paid => "text-bg-success",
+            InvoiceStatus.Overdue => "text-bg-danger",
+            InvoiceStatus.Cancelled => "text-bg-dark",
+            _ => "text-bg-secondary"
+        };
+
+    private sealed class InvoiceApiError
+    {
+        public string? Title { get; set; }
+        public string? Detail { get; set; }
+    }
+}

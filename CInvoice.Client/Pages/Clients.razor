@@ -1,0 +1,444 @@
+@page "/clients"
+@attribute [Authorize]
+@using System.ComponentModel.DataAnnotations
+@inject HttpClient Http
+@inject ApiAuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Clients - C-Invoice</PageTitle>
+
+<AuthorizeView>
+    <Authorized>
+        <section class="clients-page">
+            <header class="clients-toolbar mb-4">
+                <div class="clients-heading">
+                    <h1>Clients</h1>
+                    <p class="page-intro mb-0">Manage your client contact details.</p>
+                </div>
+                <div class="clients-toolbar-controls">
+                    <div class="client-search-field">
+                        <label for="client-search" class="form-label">Search clients</label>
+                        <input id="client-search"
+                               class="form-control"
+                               type="search"
+                               placeholder="Search by name, company, email..."
+                               @bind="searchTerm"
+                               @bind:event="oninput" />
+                    </div>
+                    <button type="button" class="btn btn-primary" @onclick="StartCreate" disabled="@isSaving">
+                        Add client
+                    </button>
+                </div>
+            </header>
+
+            @if (!string.IsNullOrWhiteSpace(feedbackMessage))
+            {
+                <div class="alert @(feedbackIsError ? "alert-danger" : "alert-success")" role="@(feedbackIsError ? "alert" : "status")">
+                    @feedbackMessage
+                </div>
+            }
+
+            @if (formModel is not null)
+            {
+                <section class="card client-form-card mb-4">
+                    <div class="card-body">
+                        <h2 class="h4">@(editingClientId.HasValue ? "Edit client" : "Add client")</h2>
+                        <EditForm Model="formModel" OnValidSubmit="SaveClientAsync" Context="clientEditContext">
+                            <DataAnnotationsValidator />
+                            <ValidationSummary />
+                            <fieldset disabled="@isSaving">
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label for="client-name" class="form-label">Name *</label>
+                                        <InputText id="client-name" class="form-control" @bind-Value="formModel.Name" />
+                                        <ValidationMessage For="@(() => formModel.Name)" />
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="client-company" class="form-label">Company</label>
+                                        <InputText id="client-company" class="form-control" @bind-Value="formModel.CompanyName" />
+                                        <ValidationMessage For="@(() => formModel.CompanyName)" />
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="client-email" class="form-label">Email *</label>
+                                        <InputText id="client-email" type="email" class="form-control" @bind-Value="formModel.Email" />
+                                        <ValidationMessage For="@(() => formModel.Email)" />
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="client-phone" class="form-label">Phone</label>
+                                        <InputText id="client-phone" class="form-control" @bind-Value="formModel.PhoneNumber" />
+                                        <ValidationMessage For="@(() => formModel.PhoneNumber)" />
+                                    </div>
+                                    <div class="col-md-8">
+                                        <label for="client-address" class="form-label">Address *</label>
+                                        <InputText id="client-address" class="form-control" @bind-Value="formModel.Address" />
+                                        <ValidationMessage For="@(() => formModel.Address)" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label for="client-vat" class="form-label">VAT number</label>
+                                        <InputText id="client-vat" class="form-control" @bind-Value="formModel.VatNumber" />
+                                        <ValidationMessage For="@(() => formModel.VatNumber)" />
+                                    </div>
+                                </div>
+                            </fieldset>
+                            <div class="d-flex gap-2 mt-3">
+                                <button type="submit" class="btn btn-primary" disabled="@isSaving">
+                                    @(isSaving ? "Saving..." : "Save client")
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary" @onclick="CancelEdit" disabled="@isSaving">
+                                    Cancel
+                                </button>
+                            </div>
+                        </EditForm>
+                    </div>
+                </section>
+            }
+
+            @if (isLoading)
+            {
+                <p class="page-state" role="status">Loading clients...</p>
+            }
+            else if (FilteredClients.Count == 0)
+            {
+                <p class="empty-state">@(clients.Count == 0 ? "No clients yet. Add a client to get started." : "No clients match your search.")</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-striped align-middle">
+                        <thead>
+                            <tr>
+                                <th scope="col">Name</th>
+                                <th scope="col">Company</th>
+                                <th scope="col">Email</th>
+                                <th scope="col">Phone</th>
+                                <th scope="col">Address</th>
+                                <th scope="col">VAT number</th>
+                                <th scope="col">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var client in FilteredClients)
+                            {
+                                <tr>
+                                    <td>@client.Name</td>
+                                    <td>@(client.CompanyName ?? "-")</td>
+                                    <td>@client.Email</td>
+                                    <td>@(client.PhoneNumber ?? "-")</td>
+                                    <td>@client.Address</td>
+                                    <td>@(client.VatNumber ?? "-")</td>
+                                    <td>
+                                        @if (pendingDeleteClientId == client.Id)
+                                        {
+                                            <span class="me-2">Delete this client?</span>
+                                            <button type="button"
+                                                    class="btn btn-sm btn-danger me-1"
+                                                    @onclick="() => DeleteClientAsync(client.Id)"
+                                                    disabled="@(isDeletingClientId.HasValue || isSaving)">
+                                                @(isDeletingClientId == client.Id ? "Deleting..." : "Confirm")
+                                            </button>
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-secondary"
+                                                    @onclick="CancelDelete"
+                                                    disabled="@isDeletingClientId.HasValue">
+                                                Cancel
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-primary me-1"
+                                                    @onclick="() => StartEdit(client)"
+                                                    disabled="@(isSaving || isDeletingClientId.HasValue)">
+                                                Edit
+                                            </button>
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-danger"
+                                                    @onclick="() => BeginDelete(client.Id)"
+                                                    disabled="@(isSaving || isDeletingClientId.HasValue)">
+                                                Delete
+                                            </button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    </Authorized>
+    <NotAuthorized>
+        <RedirectToLogin />
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    private IReadOnlyList<ClientDto> clients = Array.Empty<ClientDto>();
+    private string searchTerm = string.Empty;
+    private ClientFormModel? formModel;
+    private int? editingClientId;
+    private int? pendingDeleteClientId;
+    private int? isDeletingClientId;
+    private string? feedbackMessage;
+    private bool feedbackIsError;
+    private bool isLoading;
+    private bool isSaving;
+
+    private IReadOnlyList<ClientDto> FilteredClients =>
+        clients.Where(client =>
+                string.IsNullOrWhiteSpace(searchTerm)
+                || client.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)
+                || client.CompanyName?.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) == true
+                || client.Email.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)
+                || client.PhoneNumber?.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) == true
+                || client.Address.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)
+                || client.VatNumber?.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) == true)
+            .ToArray();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadClientsAsync();
+    }
+
+    private void StartCreate()
+    {
+        editingClientId = null;
+        formModel = new ClientFormModel();
+        feedbackMessage = null;
+    }
+
+    private void StartEdit(ClientDto client)
+    {
+        editingClientId = client.Id;
+        pendingDeleteClientId = null;
+        formModel = new ClientFormModel
+        {
+            Name = client.Name,
+            CompanyName = client.CompanyName ?? string.Empty,
+            Email = client.Email,
+            PhoneNumber = client.PhoneNumber ?? string.Empty,
+            Address = client.Address,
+            VatNumber = client.VatNumber ?? string.Empty
+        };
+        feedbackMessage = null;
+    }
+
+    private void CancelEdit()
+    {
+        formModel = null;
+        editingClientId = null;
+    }
+
+    private void BeginDelete(int clientId)
+    {
+        pendingDeleteClientId = clientId;
+        feedbackMessage = null;
+    }
+
+    private void CancelDelete()
+    {
+        pendingDeleteClientId = null;
+    }
+
+    private async Task SaveClientAsync()
+    {
+        var currentForm = formModel;
+        if (currentForm is null || isSaving)
+        {
+            return;
+        }
+
+        isSaving = true;
+        feedbackMessage = null;
+        var isUpdate = editingClientId.HasValue;
+        var request = currentForm.ToRequest();
+
+        try
+        {
+            using var response = editingClientId is int clientId
+                ? await Http.PutAsJsonAsync($"api/clients/{clientId}", request)
+                : await Http.PostAsJsonAsync("api/clients", request);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                await SetResponseErrorAsync(response, "Saving the client");
+                return;
+            }
+
+            formModel = null;
+            editingClientId = null;
+            if (await LoadClientsAsync())
+            {
+                SetFeedback(isUpdate ? "Client updated." : "Client added.");
+            }
+        }
+        catch (HttpRequestException exception)
+        {
+            SetRequestError(exception, "saving the client");
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task DeleteClientAsync(int clientId)
+    {
+        if (isDeletingClientId.HasValue)
+        {
+            return;
+        }
+
+        isDeletingClientId = clientId;
+        feedbackMessage = null;
+
+        try
+        {
+            using var response = await Http.DeleteAsync($"api/clients/{clientId}");
+            if (!response.IsSuccessStatusCode)
+            {
+                await SetResponseErrorAsync(response, "Deleting the client");
+                return;
+            }
+
+            pendingDeleteClientId = null;
+            if (await LoadClientsAsync())
+            {
+                SetFeedback("Client deleted.");
+            }
+        }
+        catch (HttpRequestException exception)
+        {
+            SetRequestError(exception, "deleting the client");
+        }
+        finally
+        {
+            isDeletingClientId = null;
+        }
+    }
+
+    private async Task<bool> LoadClientsAsync()
+    {
+        isLoading = true;
+        try
+        {
+            using var response = await Http.GetAsync("api/clients");
+            if (!response.IsSuccessStatusCode)
+            {
+                await SetResponseErrorAsync(response, "Loading clients");
+                return false;
+            }
+
+            var responseClients = await response.Content.ReadFromJsonAsync<List<ClientDto>>();
+            if (responseClients is null)
+            {
+                SetError("The clients service returned an empty response.");
+                return false;
+            }
+
+            clients = responseClients;
+            return true;
+        }
+        catch (HttpRequestException exception)
+        {
+            SetRequestError(exception, "loading clients");
+            return false;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            SetError("The clients service returned data that could not be read.");
+            return false;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SetResponseErrorAsync(HttpResponseMessage response, string action)
+    {
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            AuthStateProvider.NotifyAuthenticationStateChanged();
+            SetError("Your session has expired. Please sign in again.");
+            return;
+        }
+
+        string? detail = null;
+        try
+        {
+            var apiError = await response.Content.ReadFromJsonAsync<ClientApiError>();
+            detail = apiError?.Detail ?? apiError?.Title;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+
+        SetError(detail ?? $"{action} failed (HTTP {(int)response.StatusCode}). Please try again.");
+    }
+
+    private void SetRequestError(HttpRequestException exception, string action)
+    {
+        if (exception.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            AuthStateProvider.NotifyAuthenticationStateChanged();
+            SetError("Your session has expired. Please sign in again.");
+            return;
+        }
+
+        SetError($"Unable to contact the service while {action}. Please try again.");
+    }
+
+    private void SetFeedback(string message)
+    {
+        feedbackMessage = message;
+        feedbackIsError = false;
+    }
+
+    private void SetError(string message)
+    {
+        feedbackMessage = message;
+        feedbackIsError = true;
+    }
+
+    private sealed class ClientFormModel
+    {
+        [Required(ErrorMessage = "Client name is required.")]
+        [MaxLength(120, ErrorMessage = "Name cannot exceed 120 characters.")]
+        public string Name { get; set; } = string.Empty;
+
+        [MaxLength(120, ErrorMessage = "Company name cannot exceed 120 characters.")]
+        public string CompanyName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Email address is required.")]
+        [EmailAddress(ErrorMessage = "Enter a valid email address.")]
+        [MaxLength(120, ErrorMessage = "Email cannot exceed 120 characters.")]
+        public string Email { get; set; } = string.Empty;
+
+        [MaxLength(20, ErrorMessage = "Phone number cannot exceed 20 characters.")]
+        public string PhoneNumber { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Address is required.")]
+        [MaxLength(250, ErrorMessage = "Address cannot exceed 250 characters.")]
+        public string Address { get; set; } = string.Empty;
+
+        [MaxLength(50, ErrorMessage = "VAT number cannot exceed 50 characters.")]
+        public string VatNumber { get; set; } = string.Empty;
+
+        public UpsertClientRequest ToRequest() =>
+            new()
+            {
+                Name = Name,
+                CompanyName = CompanyName,
+                Email = Email,
+                PhoneNumber = PhoneNumber,
+                Address = Address,
+                VatNumber = VatNumber
+            };
+    }
+
+    private sealed class ClientApiError
+    {
+        public string? Title { get; set; }
+        public string? Detail { get; set; }
+    }
+}

@@ -1,0 +1,128 @@
+@page "/"
+@page "/login"
+@using System.ComponentModel.DataAnnotations
+@inject HttpClient Http
+@inject ApiAuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>Sign In - C-Invoice</PageTitle>
+
+<AuthorizeView>
+    <Authorized>
+        <section class="login-page">
+            <p class="login-eyebrow">C-INVOICE</p>
+            <h1>Already signed in</h1>
+            <p><a href="/dashboard">Continue to the dashboard</a></p>
+        </section>
+    </Authorized>
+    <NotAuthorized>
+        <section class="login-page">
+            <p class="login-eyebrow">C-INVOICE</p>
+            <h1>Welcome back</h1>
+            <p class="login-description">Sign in to manage your clients and invoices.</p>
+            <EditForm Model="credentials" OnValidSubmit="HandleLoginAsync" Context="loginForm">
+                <DataAnnotationsValidator />
+                <div class="mb-3">
+                    <label for="email" class="form-label">Email</label>
+                    <InputText id="email"
+                               class="form-control"
+                               type="email"
+                               placeholder="name@company.com"
+                               @bind-Value="credentials.Email" />
+                    <ValidationMessage For="@(() => credentials.Email)" />
+                </div>
+                <div class="mb-3">
+                    <label for="password" class="form-label">Password</label>
+                    <InputText id="password"
+                               class="form-control"
+                               type="password"
+                               placeholder="Enter your password"
+                               @bind-Value="credentials.Password" />
+                    <ValidationMessage For="@(() => credentials.Password)" />
+                </div>
+                @if (!string.IsNullOrWhiteSpace(loginError))
+                {
+                    <p class="text-danger" role="alert">@loginError</p>
+                }
+                <button type="submit" class="btn btn-primary" disabled="@isSigningIn">
+                    @(isSigningIn ? "Signing in..." : "Sign In")
+                </button>
+            </EditForm>
+        </section>
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    private readonly LoginCredentials credentials = new();
+    private string? loginError;
+    private bool isSigningIn;
+
+    private async Task HandleLoginAsync()
+    {
+        if (isSigningIn)
+        {
+            return;
+        }
+
+        isSigningIn = true;
+        loginError = null;
+
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/auth/login", credentials);
+            if (!response.IsSuccessStatusCode)
+            {
+                loginError = response.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                    ? "Invalid email or password."
+                    : $"Sign in failed (HTTP {(int)response.StatusCode}). Please try again.";
+                return;
+            }
+
+            AuthStateProvider.NotifyAuthenticationStateChanged();
+            Navigation.NavigateTo(GetSafeReturnUrl(), replace: true);
+        }
+        catch (HttpRequestException)
+        {
+            loginError = "Unable to contact the sign-in service. Please try again.";
+        }
+        finally
+        {
+            isSigningIn = false;
+        }
+    }
+
+    private string GetSafeReturnUrl()
+    {
+        var candidate = ReturnUrl?.Trim();
+        if (string.IsNullOrWhiteSpace(candidate)
+            || !candidate.StartsWith("/", StringComparison.Ordinal)
+            || candidate.StartsWith("//", StringComparison.Ordinal)
+            || candidate.Contains('\\')
+            || candidate.Any(char.IsControl))
+        {
+            return "/dashboard";
+        }
+
+        var destinationPath = candidate.Split('?', '#')[0].TrimEnd('/');
+        if (destinationPath.Length == 0
+            || destinationPath.Equals("/login", StringComparison.OrdinalIgnoreCase))
+        {
+            return "/dashboard";
+        }
+
+        return candidate;
+    }
+
+    private sealed class LoginCredentials
+    {
+        [Required]
+        [EmailAddress]
+        public string Email { get; set; } = string.Empty;
+
+        [Required]
+        public string Password { get; set; } = string.Empty;
+    }
+}
