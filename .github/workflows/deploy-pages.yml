@@ -32,6 +32,9 @@ jobs:
       - name: Publish Blazor WebAssembly
         run: dotnet publish CInvoice.Client/CInvoice.Client.csproj -c Release -o release --nologo
 
+      - name: Check published _framework files
+        run: ls -la release/wwwroot release/wwwroot/_framework || true
+
       - name: Rewrite base-tag for GitHub Pages repository path
         run: |
           REPO_NAME="${GITHUB_REPOSITORY#*/}"
