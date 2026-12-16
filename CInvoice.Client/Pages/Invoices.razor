@@ -1,355 +1,129 @@
-@page "/invoices"
-@attribute [Authorize]
-@using CInvoice.Shared.Enums
+@page "/"
+@page "/login"
+@using System.ComponentModel.DataAnnotations
 @inject HttpClient Http
 @inject ApiAuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Navigation
 
-<PageTitle>Invoices - C-Invoice</PageTitle>
+<PageTitle>Sign In - C-Invoice</PageTitle>
 
 <AuthorizeView>
     <Authorized>
-        <section class="invoices-page">
-            <header class="invoices-toolbar mb-4">
-                <div class="invoices-heading">
-                    <h1>Invoices</h1>
-                    <p class="page-intro mb-0">Review and manage invoices.</p>
-                </div>
-                <div class="invoice-list-controls">
-                    <div class="invoice-status-filter">
-                        <label for="invoice-status-filter" class="form-label">Filter by status</label>
-                        <select id="invoice-status-filter" class="form-select" @bind="selectedStatus">
-                            <option value="All">All statuses</option>
-                            @foreach (var status in Enum.GetValues<InvoiceStatus>())
-                            {
-                                <option value="@status">@status</option>
-                            }
-                        </select>
-                    </div>
-                    <a class="btn btn-primary" href="/invoices/new">Create invoice</a>
-                </div>
-            </header>
-
-            @if (!string.IsNullOrWhiteSpace(feedbackMessage))
-            {
-                <div class="alert @(hasError ? "alert-danger" : "alert-success")" role="@(hasError ? "alert" : "status")">
-                    @feedbackMessage
-                </div>
-            }
-
-            @if (isLoading)
-            {
-                <p class="page-state" role="status">Loading invoices...</p>
-            }
-            else if (FilteredInvoices.Count == 0 && invoices.Count == 0)
-            {
-                <p class="empty-state">No invoices yet. Create an invoice to get started.</p>
-            }
-            else if (FilteredInvoices.Count == 0)
-            {
-                <p class="empty-state">No invoices match the selected status.</p>
-            }
-            else
-            {
-                <div class="table-responsive">
-                    <table class="table table-striped align-middle">
-                        <thead>
-                            <tr>
-                                <th scope="col">Invoice</th>
-                                <th scope="col">Client</th>
-                                <th scope="col">Issued</th>
-                                <th scope="col">Due</th>
-                                <th scope="col">Status</th>
-                                <th scope="col" class="text-end">Total</th>
-                                <th scope="col">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var invoice in FilteredInvoices)
-                            {
-                                <tr>
-                                    <td class="invoice-number">@invoice.InvoiceNumber</td>
-                                    <td>@invoice.ClientName</td>
-                                    <td class="tabular-nums">@invoice.IssueDate.ToLocalTime().ToString("d")</td>
-                                    <td class="tabular-nums">@invoice.DueDate.ToLocalTime().ToString("d")</td>
-                                    <td><span class="badge @StatusBadgeClass(invoice.Status)">@invoice.Status</span></td>
-                                    <td class="text-end tabular-nums">@invoice.TotalAmount.ToString("C2")</td>
-                                    <td>
-                                        @if (deleteConfirmationId == invoice.Id)
-                                        {
-                                            <span class="me-2">Delete this invoice?</span>
-                                            <button type="button"
-                                                    class="btn btn-sm btn-danger me-1"
-                                                    @onclick="() => DeleteInvoiceAsync(invoice.Id)"
-                                                    disabled="@isDeleting">
-                                                @(isDeleting ? "Deleting..." : "Confirm")
-                                            </button>
-                                            <button type="button"
-                                                    class="btn btn-sm btn-outline-secondary"
-                                                    @onclick="CancelDelete"
-                                                    disabled="@isDeleting">
-                                                Cancel
-                                            </button>
-                                        }
-                                        else
-                                        {
-                                            <a class="btn btn-sm btn-outline-secondary me-1"
-                                               href="@($"/invoices/{invoice.Id}")">
-                                                View
-                                            </a>
-                                            <button type="button"
-                                                    class="btn btn-sm btn-outline-primary me-1"
-                                                    @onclick="() => EditInvoice(invoice.Id)"
-                                                    disabled="@(isDeleting || statusUpdatingInvoiceId.HasValue)">
-                                                Edit
-                                            </button>
-                                            <button type="button"
-                                                    class="btn btn-sm btn-outline-danger"
-                                                    @onclick="() => BeginDelete(invoice.Id)"
-                                                    disabled="@(isDeleting || statusUpdatingInvoiceId.HasValue)">
-                                                Delete
-                                            </button>
-                                            @if (invoice.Status == InvoiceStatus.Draft)
-                                            {
-                                                <button type="button"
-                                                        class="btn btn-sm btn-outline-warning ms-1"
-                                                        @onclick="() => UpdateStatusAsync(invoice.Id, InvoiceStatus.Sent)"
-                                                        disabled="@(isDeleting || statusUpdatingInvoiceId.HasValue)">
-                                                    @(statusUpdatingInvoiceId == invoice.Id ? "Updating..." : "Mark as Sent")
-                                                </button>
-                                            }
-                                            @if (invoice.Status is InvoiceStatus.Sent or InvoiceStatus.Overdue)
-                                            {
-                                                <button type="button"
-                                                        class="btn btn-sm btn-outline-success ms-1"
-                                                        @onclick="() => UpdateStatusAsync(invoice.Id, InvoiceStatus.Paid)"
-                                                        disabled="@(isDeleting || statusUpdatingInvoiceId.HasValue)">
-                                                    @(statusUpdatingInvoiceId == invoice.Id ? "Updating..." : "Mark as Paid")
-                                                </button>
-                                            }
-                                            @if (invoice.Status == InvoiceStatus.Sent && invoice.DueDate.Date < DateTimeOffset.UtcNow.Date)
-                                            {
-                                                <button type="button"
-                                                        class="btn btn-sm btn-outline-danger ms-1"
-                                                        @onclick="() => UpdateStatusAsync(invoice.Id, InvoiceStatus.Overdue)"
-                                                        disabled="@(isDeleting || statusUpdatingInvoiceId.HasValue)">
-                                                    @(statusUpdatingInvoiceId == invoice.Id ? "Updating..." : "Mark Overdue")
-                                                </button>
-                                            }
-                                        }
-                                    </td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            }
+        <section class="login-page">
+            <p class="login-eyebrow">C-INVOICE</p>
+            <h1>Already signed in</h1>
+            <p><a href="dashboard">Continue to the dashboard</a></p>
         </section>
     </Authorized>
     <NotAuthorized>
-        <RedirectToLogin />
+        <section class="login-page">
+            <p class="login-eyebrow">C-INVOICE</p>
+            <h1>Welcome back</h1>
+            <p class="login-description">Sign in to manage your clients and invoices.</p>
+            <EditForm Model="credentials" OnValidSubmit="HandleLoginAsync" Context="loginForm">
+                <DataAnnotationsValidator />
+                <div class="mb-3">
+                    <label for="email" class="form-label">Email</label>
+                    <InputText id="email"
+                               class="form-control"
+                               type="email"
+                               placeholder="name@company.com"
+                               @bind-Value="credentials.Email" />
+                    <ValidationMessage For="@(() => credentials.Email)" />
+                </div>
+                <div class="mb-3">
+                    <label for="password" class="form-label">Password</label>
+                    <InputText id="password"
+                               class="form-control"
+                               type="password"
+                               placeholder="Enter your password"
+                               @bind-Value="credentials.Password" />
+                    <ValidationMessage For="@(() => credentials.Password)" />
+                </div>
+                @if (!string.IsNullOrWhiteSpace(loginError))
+                {
+                    <p class="text-danger" role="alert">@loginError</p>
+                }
+                <button type="submit" class="btn btn-primary" disabled="@isSigningIn">
+                    @(isSigningIn ? "Signing in..." : "Sign In")
+                </button>
+            </EditForm>
+        </section>
     </NotAuthorized>
 </AuthorizeView>
 
 @code {
-    private IReadOnlyList<InvoiceDto> invoices = Array.Empty<InvoiceDto>();
-    private string selectedStatus = "All";
-    private string? feedbackMessage;
-    private int? deleteConfirmationId;
-    private int? statusUpdatingInvoiceId;
-    private bool hasError;
-    private bool isDeleting;
-    private bool isLoading;
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
 
-    private IReadOnlyList<InvoiceDto> FilteredInvoices =>
-        selectedStatus == "All"
-            ? invoices
-            : invoices.Where(invoice =>
-                string.Equals(invoice.Status.ToString(), selectedStatus, StringComparison.Ordinal))
-                .ToArray();
+    private readonly LoginCredentials credentials = new();
+    private string? loginError;
+    private bool isSigningIn;
 
-    protected override async Task OnInitializedAsync()
+    private async Task HandleLoginAsync()
     {
-        await LoadInvoicesAsync();
-    }
-
-    private async Task<bool> LoadInvoicesAsync()
-    {
-        isLoading = true;
-        try
-        {
-            using var response = await Http.GetAsync("api/invoices");
-            if (!response.IsSuccessStatusCode)
-            {
-                await SetResponseErrorAsync(response, "Loading invoices");
-                return false;
-            }
-
-            var result = await response.Content.ReadFromJsonAsync<List<InvoiceDto>>();
-            if (result is null)
-            {
-                SetError("The invoices service returned an empty response.");
-                return false;
-            }
-
-            invoices = result;
-            return true;
-        }
-        catch (HttpRequestException exception)
-        {
-            SetRequestError(exception, "loading invoices");
-            return false;
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            SetError("The invoices service returned data that could not be read.");
-            return false;
-        }
-        finally
-        {
-            isLoading = false;
-        }
-    }
-
-    private void EditInvoice(int id) =>
-        Navigation.NavigateTo($"/invoices/edit/{id}");
-
-    private void BeginDelete(int id)
-    {
-        deleteConfirmationId = id;
-        feedbackMessage = null;
-    }
-
-    private void CancelDelete() =>
-        deleteConfirmationId = null;
-
-    private async Task UpdateStatusAsync(int invoiceId, InvoiceStatus status)
-    {
-        if (statusUpdatingInvoiceId.HasValue || isDeleting)
+        if (isSigningIn)
         {
             return;
         }
 
-        statusUpdatingInvoiceId = invoiceId;
-        feedbackMessage = null;
+        isSigningIn = true;
+        loginError = null;
+
         try
         {
-            using var response = await Http.PutAsJsonAsync($"api/invoices/{invoiceId}/status", status);
+            using var response = await Http.PostAsJsonAsync("api/auth/login", credentials);
             if (!response.IsSuccessStatusCode)
             {
-                await SetResponseErrorAsync(response, "Updating invoice status");
+                loginError = response.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                    ? "Invalid email or password."
+                    : $"Sign in failed (HTTP {(int)response.StatusCode}). Please try again.";
                 return;
             }
 
-            invoices = invoices
-                .Select(invoice => invoice.Id == invoiceId ? invoice with { Status = status } : invoice)
-                .ToArray();
-            SetSuccess($"Invoice marked as {status}.");
+            AuthStateProvider.NotifyAuthenticationStateChanged();
+            Navigation.NavigateTo(GetSafeReturnUrl(), replace: true);
         }
-        catch (HttpRequestException exception)
+        catch (HttpRequestException)
         {
-            SetRequestError(exception, "updating invoice status");
+            loginError = "Unable to contact the sign-in service. Please try again.";
         }
         finally
         {
-            statusUpdatingInvoiceId = null;
+            isSigningIn = false;
         }
     }
 
-    private async Task DeleteInvoiceAsync(int id)
+    private string GetSafeReturnUrl()
     {
-        if (isDeleting)
+        var candidate = ReturnUrl?.Trim();
+        if (string.IsNullOrWhiteSpace(candidate)
+            || candidate.StartsWith("//", StringComparison.Ordinal)
+            || candidate.Contains('\\')
+            || candidate.Contains("://", StringComparison.Ordinal)
+            || candidate.Any(char.IsControl))
         {
-            return;
+            return "dashboard";
         }
 
-        isDeleting = true;
-        feedbackMessage = null;
-        try
+        var relativeCandidate = candidate.TrimStart('/');
+        var destinationPath = relativeCandidate.Split('?', '#')[0].TrimEnd('/');
+        if (destinationPath.Length == 0
+            || destinationPath.Equals("login", StringComparison.OrdinalIgnoreCase))
         {
-            using var response = await Http.DeleteAsync($"api/invoices/{id}");
-            if (!response.IsSuccessStatusCode)
-            {
-                await SetResponseErrorAsync(response, "Deleting the invoice");
-                return;
-            }
+            return "dashboard";
+        }
 
-            deleteConfirmationId = null;
-            if (await LoadInvoicesAsync())
-            {
-                SetSuccess("Invoice deleted.");
-            }
-        }
-        catch (HttpRequestException exception)
-        {
-            SetRequestError(exception, "deleting the invoice");
-        }
-        finally
-        {
-            isDeleting = false;
-        }
+        return relativeCandidate;
     }
 
-    private async Task SetResponseErrorAsync(HttpResponseMessage response, string action)
+    private sealed class LoginCredentials
     {
-        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
-        {
-            AuthStateProvider.NotifyAuthenticationStateChanged();
-            SetError("Your session has expired. Please sign in again.");
-            return;
-        }
+        [Required]
+        [EmailAddress]
+        public string Email { get; set; } = string.Empty;
 
-        string? detail = null;
-        try
-        {
-            var apiError = await response.Content.ReadFromJsonAsync<InvoiceApiError>();
-            detail = apiError?.Detail ?? apiError?.Title;
-        }
-        catch (System.Text.Json.JsonException)
-        {
-        }
-
-        SetError(detail ?? $"{action} failed (HTTP {(int)response.StatusCode}). Please try again.");
-    }
-
-    private void SetRequestError(HttpRequestException exception, string action)
-    {
-        if (exception.StatusCode == System.Net.HttpStatusCode.Unauthorized)
-        {
-            AuthStateProvider.NotifyAuthenticationStateChanged();
-            SetError("Your session has expired. Please sign in again.");
-            return;
-        }
-
-        SetError($"Unable to contact the service while {action}. Please try again.");
-    }
-
-    private void SetSuccess(string message)
-    {
-        feedbackMessage = message;
-        hasError = false;
-    }
-
-    private void SetError(string message)
-    {
-        feedbackMessage = message;
-        hasError = true;
-    }
-
-    private static string StatusBadgeClass(InvoiceStatus status) =>
-        status switch
-        {
-            InvoiceStatus.Draft => "text-bg-secondary",
-            InvoiceStatus.Sent => "text-bg-primary",
-            InvoiceStatus.Paid => "text-bg-success",
-            InvoiceStatus.Overdue => "text-bg-danger",
-            InvoiceStatus.Cancelled => "text-bg-dark",
-            _ => "text-bg-secondary"
-        };
-
-    private sealed class InvoiceApiError
-    {
-        public string? Title { get; set; }
-        public string? Detail { get; set; }
+        [Required]
+        public string Password { get; set; } = string.Empty;
     }
 }
