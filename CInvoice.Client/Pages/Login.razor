@@ -12,7 +12,7 @@
         <section class="login-page">
             <p class="login-eyebrow">C-INVOICE</p>
             <h1>Already signed in</h1>
-            <p><a href="/dashboard">Continue to the dashboard</a></p>
+            <p><a href="dashboard">Continue to the dashboard</a></p>
         </section>
     </Authorized>
     <NotAuthorized>
@@ -98,22 +98,23 @@
     {
         var candidate = ReturnUrl?.Trim();
         if (string.IsNullOrWhiteSpace(candidate)
-            || !candidate.StartsWith("/", StringComparison.Ordinal)
             || candidate.StartsWith("//", StringComparison.Ordinal)
             || candidate.Contains('\\')
+            || candidate.Contains("://", StringComparison.Ordinal)
             || candidate.Any(char.IsControl))
         {
-            return "/dashboard";
+            return "dashboard";
         }
 
-        var destinationPath = candidate.Split('?', '#')[0].TrimEnd('/');
+        var relativeCandidate = candidate.TrimStart('/');
+        var destinationPath = relativeCandidate.Split('?', '#')[0].TrimEnd('/');
         if (destinationPath.Length == 0
-            || destinationPath.Equals("/login", StringComparison.OrdinalIgnoreCase))
+            || destinationPath.Equals("login", StringComparison.OrdinalIgnoreCase))
         {
-            return "/dashboard";
+            return "dashboard";
         }
 
-        return candidate;
+        return relativeCandidate;
     }
 
     private sealed class LoginCredentials
