@@ -36,21 +36,20 @@ jobs:
         run: |
           set -euo pipefail
           REPO_NAME="${GITHUB_REPOSITORY#*/}"
-          INDEX="release/wwwroot/index.html"
+          WWWROOT="release/wwwroot"
+          INDEX="$WWWROOT/index.html"
+
           sed -i "s|<base href=\"/\" />|<base href=\"/${REPO_NAME}/\" />|g" "$INDEX"
-          touch release/wwwroot/.nojekyll
-          cp "$INDEX" release/wwwroot/404.html
+          touch "$WWWROOT/.nojekyll"
+          cp "$INDEX" "$WWWROOT/404.html"
 
           grep -Fq "<base href=\"/${REPO_NAME}/\" />" "$INDEX"
           grep -Fq '<script type="importmap"' "$INDEX"
-          if ! grep -Eq 'src="_framework/blazor\.webassembly[^"]*\.js"' "$INDEX"; then
-            echo "Published index.html has no Blazor WebAssembly bootstrap script." >&2
-            exit 1
-          fi
 
-          BOOT_SCRIPT="$(grep -oE '_framework/blazor\.webassembly[^"]*\.js' "$INDEX" | head -n 1)"
-          if [ ! -f "release/wwwroot/$BOOT_SCRIPT" ]; then
-            echo "Published bootstrap script is missing: $BOOT_SCRIPT" >&2
+          BOOT_SRC="$(grep -oE 'src="[^"]*blazor\.webassembly[^"]*\.js"' "$INDEX" | head -n 1 | sed -E 's/^src="\.?\/?//; s/"$//')"
+          if [ -z "$BOOT_SRC" ] || [ ! -f "$WWWROOT/$BOOT_SRC" ]; then
+            echo "Published bootstrap script is missing: ${BOOT_SRC:-<none>}" >&2
+            ls -la "$WWWROOT/_framework" >&2 || true
             exit 1
           fi
 
