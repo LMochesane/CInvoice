@@ -39,7 +39,7 @@
                 @if (clients.Count == 0)
                 {
                     <div class="alert alert-warning" role="status">
-                        Add a client before creating an invoice. <a href="/clients">Manage clients</a>.
+                        Add a client before creating an invoice. <a href="clients">Manage clients</a>.
                     </div>
                 }
 
@@ -296,6 +296,11 @@
             SetRequestError(exception, "loading clients");
             return false;
         }
+        catch (OperationCanceledException)
+        {
+            SetError("Loading clients timed out. Please try again.");
+            return false;
+        }
         catch (System.Text.Json.JsonException)
         {
             SetError("The clients service returned data that could not be read.");
@@ -332,6 +337,10 @@
         catch (HttpRequestException exception)
         {
             SetRequestError(exception, "loading the invoice");
+        }
+        catch (OperationCanceledException)
+        {
+            SetError("Loading the invoice timed out. Please try again.");
         }
         catch (System.Text.Json.JsonException)
         {
@@ -425,11 +434,15 @@
                 return;
             }
 
-            Navigation.NavigateTo("/invoices");
+            Navigation.NavigateTo("invoices");
         }
         catch (HttpRequestException exception)
         {
             SetRequestError(exception, "saving the invoice");
+        }
+        catch (OperationCanceledException)
+        {
+            SetError("Saving the invoice timed out. Please try again.");
         }
         finally
         {
@@ -466,6 +479,10 @@
         {
             SetRequestError(exception, "updating invoice status");
         }
+        catch (OperationCanceledException)
+        {
+            SetError("Updating invoice status timed out. Please try again.");
+        }
         finally
         {
             isUpdatingStatus = false;
@@ -473,7 +490,7 @@
     }
 
     private void Cancel() =>
-        Navigation.NavigateTo("/invoices");
+        Navigation.NavigateTo("invoices");
 
     private async Task SetResponseErrorAsync(HttpResponseMessage response, string action)
     {

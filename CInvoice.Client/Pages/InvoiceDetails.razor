@@ -19,7 +19,7 @@
             {
                 <div class="alert alert-danger" role="alert">
                     <p class="mb-2">@errorMessage</p>
-                    <a href="/invoices">Return to invoices</a>
+                    <a href="invoices">Return to invoices</a>
                 </div>
             }
             else if (invoice is not null)
@@ -28,8 +28,8 @@
                     <button type="button" class="btn btn-primary" @onclick="PrintInvoice">
                         Print / Save as PDF
                     </button>
-                    <a class="btn btn-outline-primary" href="@($"/invoices/edit/{invoice.Id}")">Edit invoice</a>
-                    <a class="btn btn-outline-secondary" href="/invoices">Back to invoices</a>
+                    <a class="btn btn-outline-primary" href="@($"invoices/edit/{invoice.Id}")">Edit invoice</a>
+                    <a class="btn btn-outline-secondary" href="invoices">Back to invoices</a>
                     @if (invoice.Status == InvoiceStatus.Draft)
                     {
                         <button type="button"
@@ -104,7 +104,7 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                @foreach (var item in invoice.Items)
+                                @foreach (var item in invoice.Items ?? Array.Empty<InvoiceItemDto>())
                                 {
                                     <tr>
                                         <td>@item.Description</td>
@@ -199,6 +199,10 @@
             SetRequestError(exception, "loading the invoice");
             errorMessage = feedbackMessage;
         }
+        catch (OperationCanceledException)
+        {
+            errorMessage = "Loading the invoice timed out. Please try again.";
+        }
         catch (System.Text.Json.JsonException)
         {
             errorMessage = "The invoice service returned data that could not be read.";
@@ -239,6 +243,11 @@
         catch (HttpRequestException exception)
         {
             SetRequestError(exception, "updating invoice status");
+        }
+        catch (OperationCanceledException)
+        {
+            feedbackMessage = "Updating invoice status timed out. Please try again.";
+            hasError = true;
         }
         finally
         {

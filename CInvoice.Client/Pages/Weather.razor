@@ -69,6 +69,10 @@
         {
             errorMessage = "Unable to load weather data. Please try again.";
         }
+        catch (OperationCanceledException)
+        {
+            errorMessage = "Loading weather data timed out. Please try again.";
+        }
         catch (System.Text.Json.JsonException)
         {
             errorMessage = "Weather data could not be read.";

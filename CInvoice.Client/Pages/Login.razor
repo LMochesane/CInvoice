@@ -88,6 +88,10 @@
         {
             loginError = "Unable to contact the sign-in service. Please try again.";
         }
+        catch (OperationCanceledException)
+        {
+            loginError = "The sign-in request timed out. Please try again.";
+        }
         finally
         {
             isSigningIn = false;
@@ -110,6 +114,13 @@
         var destinationPath = relativeCandidate.Split('?', '#')[0].TrimEnd('/');
         if (destinationPath.Length == 0
             || destinationPath.Equals("login", StringComparison.OrdinalIgnoreCase))
+        {
+            return "dashboard";
+        }
+
+        var baseUri = new Uri(Navigation.BaseUri);
+        if (!Uri.TryCreate(baseUri, relativeCandidate, out var destination)
+            || !baseUri.IsBaseOf(destination))
         {
             return "dashboard";
         }

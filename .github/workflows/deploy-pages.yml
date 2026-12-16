@@ -32,14 +32,27 @@ jobs:
       - name: Publish Blazor WebAssembly
         run: dotnet publish CInvoice.Client/CInvoice.Client.csproj -c Release -o release --nologo
 
-      - name: Check published _framework files
-        run: ls -la release/wwwroot release/wwwroot/_framework || true
-
-      - name: Rewrite base-tag for GitHub Pages repository path
+      - name: Prepare and validate GitHub Pages site
         run: |
+          set -euo pipefail
           REPO_NAME="${GITHUB_REPOSITORY#*/}"
-          sed -i "s|<base href=\"/\" />|<base href=\"/${REPO_NAME}/\" />|g" release/wwwroot/index.html
+          INDEX="release/wwwroot/index.html"
+          sed -i "s|<base href=\"/\" />|<base href=\"/${REPO_NAME}/\" />|g" "$INDEX"
           touch release/wwwroot/.nojekyll
+          cp "$INDEX" release/wwwroot/404.html
+
+          grep -Fq "<base href=\"/${REPO_NAME}/\" />" "$INDEX"
+          grep -Fq '<script type="importmap"' "$INDEX"
+          if ! grep -Eq 'src="_framework/blazor\.webassembly[^"]*\.js"' "$INDEX"; then
+            echo "Published index.html has no Blazor WebAssembly bootstrap script." >&2
+            exit 1
+          fi
+
+          BOOT_SCRIPT="$(grep -oE '_framework/blazor\.webassembly[^"]*\.js' "$INDEX" | head -n 1)"
+          if [ ! -f "release/wwwroot/$BOOT_SCRIPT" ]; then
+            echo "Published bootstrap script is missing: $BOOT_SCRIPT" >&2
+            exit 1
+          fi
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

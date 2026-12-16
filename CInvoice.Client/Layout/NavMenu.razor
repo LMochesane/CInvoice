@@ -74,11 +74,15 @@
                 return;
             }
 
-            Navigation.NavigateTo("/", replace: true);
+            Navigation.NavigateTo("./", replace: true);
         }
         catch (HttpRequestException)
         {
             logoutError = "Unable to contact the sign-out service. Please try again.";
+        }
+        catch (OperationCanceledException)
+        {
+            logoutError = "The sign-out request timed out. Please try again.";
         }
         finally
         {

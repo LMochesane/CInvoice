@@ -10,7 +10,7 @@ builder.RootComponents.Add<HeadOutlet>("head::after");
 
 builder.Services.AddTransient<CookieHandler>();
 
-var apiBaseUrl = builder.Configuration["ApiBAseUrl"] ?? "http://localhost:5190";
+var apiBaseUrl = builder.Configuration["ApiBaseUrl"] ?? "http://localhost:5190";
 
 builder.Services.AddHttpClient("CInvoiceApi", client =>
 {

@@ -13,7 +13,7 @@
             return;
         }
 
-        var returnUrl = Uri.EscapeDataString($"/{relativeUrl}");
-        Navigation.NavigateTo($"/login?returnUrl={returnUrl}", replace: true);
+        var returnUrl = Uri.EscapeDataString(relativeUrl);
+        Navigation.NavigateTo($"login?returnUrl={returnUrl}", replace: true);
     }
 }

@@ -275,6 +275,10 @@
         {
             SetRequestError(exception, "saving the client");
         }
+        catch (OperationCanceledException)
+        {
+            SetError("Saving the client timed out. Please try again.");
+        }
         finally
         {
             isSaving = false;
@@ -310,6 +314,10 @@
         {
             SetRequestError(exception, "deleting the client");
         }
+        catch (OperationCanceledException)
+        {
+            SetError("Deleting the client timed out. Please try again.");
+        }
         finally
         {
             isDeletingClientId = null;
@@ -341,6 +349,11 @@
         catch (HttpRequestException exception)
         {
             SetRequestError(exception, "loading clients");
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            SetError("Loading clients timed out. Please try again.");
             return false;
         }
         catch (System.Text.Json.JsonException)
